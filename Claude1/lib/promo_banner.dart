@@ -14,11 +14,14 @@ const String kPromoConfigUrl = '';
 ///  "text": "جرّب نظام الميسر لإدارة أعمالك",
 ///  "link": "https://example.com",
 ///  "bg": "#0288D1"}
+/// الرابط الذي يُفتح عند الضغط على الشريط (غيّره إلى رابطك)
+const String kPromoLink = 'https://www.facebook.com/profile.php?id=100063760672423';
+
 const Map<String, dynamic> kDefaultPromo = {
   'enabled': true,
   'text': 'نظام الميسر — إدارة أعمالك بسهولة. اضغط للمعرفة أكثر',
-  'link': '',
-  'bg': '#0288D1',
+  'link': kPromoLink,
+  'bg': '#039BE5',
 };
 
 class PromoBanner extends StatefulWidget {
@@ -56,9 +59,20 @@ class _PromoBannerState extends State<PromoBanner> with SingleTickerProviderStat
     return Color(int.tryParse('FF$h', radix: 16) ?? 0xFF0288D1);
   }
 
-  void _open() {
-    final link = (_cfg['link'] as String?) ?? '';
-    if (link.isNotEmpty) launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+  Future<void> _open() async {
+    var link = ((_cfg['link'] as String?) ?? '').trim();
+    if (link.isEmpty) return;
+    if (!link.startsWith('http://') && !link.startsWith('https://')) link = 'https://$link';
+    try {
+      final ok = await launchUrl(Uri.parse(link), mode: LaunchMode.externalApplication);
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذّر فتح الرابط')));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('تعذّر فتح الرابط')));
+      }
+    }
   }
 
   @override
@@ -70,7 +84,7 @@ class _PromoBannerState extends State<PromoBanner> with SingleTickerProviderStat
   @override
   Widget build(BuildContext context) {
     if (_cfg['enabled'] != true) return const SizedBox.shrink();
-    const style = TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold);
+    const style = TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold);
     final text = (_cfg['text'] as String?) ?? '';
     final tp = TextPainter(
         text: TextSpan(text: text, style: style), textDirection: TextDirection.rtl)
@@ -80,7 +94,7 @@ class _PromoBannerState extends State<PromoBanner> with SingleTickerProviderStat
       child: GestureDetector(
         onTap: _open,
         child: Container(
-          height: 50,
+          height: 54,
           color: _color((_cfg['bg'] as String?) ?? '#0288D1'),
           child: LayoutBuilder(builder: (context, box) {
             final dist = box.maxWidth + tp.width;

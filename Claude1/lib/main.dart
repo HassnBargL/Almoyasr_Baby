@@ -9,7 +9,7 @@ class App extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'الإيرادات والمصروفات',
+      title: 'AlmoyasrBaby',
       debugShowCheckedModeBanner: false,
       locale: const Locale('ar'),
       supportedLocales: const [Locale('ar')],
@@ -20,7 +20,9 @@ class App extends StatelessWidget {
       ],
       theme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF0288D1),
+        fontFamily: 'Tajawal',
+        colorSchemeSeed: const Color(0xFF039BE5),
+        scaffoldBackgroundColor: const Color(0xFFEAF6FD),
       ),
       home: const HomeScreen(),
     );

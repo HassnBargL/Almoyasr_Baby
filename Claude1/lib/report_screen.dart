@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'db.dart';
-import 'home_screen.dart' show fmt;
+import 'style.dart';
 
 const _mn = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
@@ -44,10 +44,10 @@ class _ReportScreenState extends State<ReportScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('التقرير الشهري'),
-        backgroundColor: const Color(0xFF0288D1),
+        backgroundColor: kSky,
         foregroundColor: Colors.white,
       ),
-      backgroundColor: const Color(0xFFF1F3F6),
+      backgroundColor: kBg,
       body: ms == null
           ? const Center(child: CircularProgressIndicator())
           : ms.isEmpty

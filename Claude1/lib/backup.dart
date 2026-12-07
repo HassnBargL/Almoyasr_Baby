@@ -44,8 +44,8 @@ Future<void> exportBackup(BuildContext context) async {
 /// استيراد ملف نسخة احتياطية. يرجع true لو تغيرت البيانات.
 Future<bool> importBackup(BuildContext context) async {
   try {
-    final res = await FilePicker.platform.pickFiles(type: FileType.any);
-    final path = res?.files.single.path;
+    final res = await FilePicker.pickFiles(type: FileType.any);
+    final path = res?.single.path;
     if (path == null) return false;
 
     final j = jsonDecode(await File(path).readAsString()) as Map<String, dynamic>;

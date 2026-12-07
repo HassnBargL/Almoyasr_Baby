@@ -1,19 +1,12 @@
 import 'package:flutter/material.dart';
-import 'db.dart';
+import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'add_screen.dart';
+import 'backup.dart';
+import 'db.dart';
+import 'pdf_export.dart';
 import 'promo_banner.dart';
 import 'report_screen.dart';
-import 'backup.dart';
-
-const _months = [
-  'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
-  'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'
-];
-
-String fmt(double v) {
-  final s = v == v.roundToDouble() ? v.toInt().toString() : v.toStringAsFixed(2);
-  return s.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (m) => ',');
-}
+import 'style.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -25,14 +18,33 @@ class _HomeScreenState extends State<HomeScreen> {
   DateTime _month = DateTime(DateTime.now().year, DateTime.now().month);
   List<Tx> _items = [];
   double _prev = 0;
+  int _filter = 0; // 0 الكل، 1 إيرادات، 2 مصروفات
+  String _query = '';
+  final TextEditingController _search = TextEditingController();
 
   double get _income => _items.where((t) => t.isIncome).fold(0, (a, t) => a + t.amount);
   double get _expense => _items.where((t) => !t.isIncome).fold(0, (a, t) => a + t.amount);
+  double get _balance => _prev + _income - _expense;
+
+  List<Tx> get _visible => _items.where((t) {
+        if (_filter == 1 && !t.isIncome) return false;
+        if (_filter == 2 && t.isIncome) return false;
+        if (_query.isNotEmpty && !t.note.toLowerCase().contains(_query.toLowerCase())) {
+          return false;
+        }
+        return true;
+      }).toList();
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -52,106 +64,289 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _add(bool income) async {
-    final ok = await Navigator.push<bool>(
+    final d = await Navigator.push<DateTime>(
         context, MaterialPageRoute(builder: (_) => AddScreen(isIncome: income)));
-    if (ok == true) {
-      _month = DateTime(DateTime.now().year, DateTime.now().month);
+    if (d != null) {
+      _month = DateTime(d.year, d.month);
       _load();
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    const green = Color(0xFF2E7D32);
-    const red = Color(0xFFD32F2F);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('الإيرادات والمصروفات'),
-        backgroundColor: const Color(0xFF0288D1),
-        foregroundColor: Colors.white,
-      ),
-      backgroundColor: const Color(0xFFF1F3F6),
-      bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [_bottomBar(), const PromoBanner()]),
-      body: ListView(
-        padding: const EdgeInsets.all(12),
-        children: [
-          Row(children: [
-            Expanded(child: _actionCard('إضافة الإيرادات', Icons.add_circle_outline, green, () => _add(true))),
-            const SizedBox(width: 12),
-            Expanded(child: _actionCard('إضافة المصروفات', Icons.remove_circle_outline, red, () => _add(false))),
-          ]),
-          const SizedBox(height: 12),
-          Card(
-            child: Column(children: [
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-                  IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_right)),
-                  Text('${_months[_month.month - 1]} ${_month.year}',
-                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                  IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_left)),
-                ]),
-              ),
-              const Divider(height: 1),
-              Container(
-                width: double.infinity,
-                color: (_prev + _income - _expense) >= 0 ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
-                padding: const EdgeInsets.symmetric(vertical: 14),
-                child: Column(children: [
-                  const Text('الرصيد الحالي', style: TextStyle(fontSize: 15)),
-                  Text(fmt(_prev + _income - _expense),
-                      style: TextStyle(
-                          fontSize: 34,
-                          fontWeight: FontWeight.bold,
-                          color: (_prev + _income - _expense) >= 0 ? green : red)),
-                ]),
-              ),
-              const Divider(height: 1),
-              Row(children: [
-                _sum('الإيرادات', _income, green),
-                _sum('المصروفات', _expense, red),
-                _sum('الرصيد', _prev + _income - _expense, Colors.black87),
-              ]),
-              const Divider(height: 1),
-              ListTile(
-                dense: true,
-                title: const Text('الرصيد السابق'),
-                trailing: Text(fmt(_prev), style: const TextStyle(fontSize: 16)),
-              ),
-            ]),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Padding(
-                padding: EdgeInsets.all(14),
-                child: Text('المعاملات', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-              ),
-              const Divider(height: 1),
-              if (_items.isEmpty)
-                const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('لا توجد معاملات'))),
-              for (final t in _items)
-                Dismissible(
-                  key: ValueKey(t.id),
-                  background: Container(color: red),
-                  onDismissed: (_) async {
-                    await DB.delete(t.id!);
-                    _load();
-                  },
-                  child: ListTile(
-                    title: Text(t.note.isEmpty ? (t.isIncome ? 'إيراد' : 'مصروف') : t.note),
-                    subtitle: Text('${t.date.day} ${_months[t.date.month - 1]} ${t.date.year}'),
-                    trailing: Text(fmt(t.amount),
-                        style: TextStyle(
-                            fontSize: 17, fontWeight: FontWeight.bold, color: t.isIncome ? green : red)),
-                  ),
-                ),
-            ]),
+  Future<void> _edit(Tx t) async {
+    final d = await Navigator.push<DateTime>(
+        context,
+        MaterialPageRoute(builder: (_) => AddScreen(isIncome: t.isIncome, existing: t)));
+    if (d != null) {
+      _month = DateTime(d.year, d.month);
+      _load();
+    }
+  }
+
+  Future<void> _duplicate(Tx t) async {
+    final now = DateTime.now();
+    await DB.insert(Tx(isIncome: t.isIncome, amount: t.amount, note: t.note, date: now));
+    _month = DateTime(now.year, now.month);
+    await _load();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(const SnackBar(content: Text('تم نسخ المعاملة بتاريخ اليوم')));
+  }
+
+  Future<bool> _confirmDelete(Tx t) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('حذف المعاملة'),
+        content: Text(
+            'هل تريد حذف "${t.note.isEmpty ? (t.isIncome ? 'إيراد' : 'مصروف') : t.note}" بقيمة ${fmt(t.amount)}؟'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('إلغاء')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: kRed),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('حذف'),
           ),
         ],
       ),
     );
+    return ok == true;
   }
+
+  Future<void> _delete(Tx t) async {
+    if (await _confirmDelete(t)) {
+      await DB.delete(t.id!);
+      _load();
+    }
+  }
+
+  // ───────────────────────── الواجهة ─────────────────────────
+
+  AppBar _appBar() => AppBar(
+        automaticallyImplyLeading: false,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        toolbarHeight: 66,
+        backgroundColor: Colors.transparent,
+        foregroundColor: Colors.white,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
+        titleSpacing: 18,
+        flexibleSpace: Container(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              colors: [kSky, kSkyLight],
+              begin: Alignment.centerRight,
+              end: Alignment.centerLeft,
+            ),
+          ),
+        ),
+        title: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: const [
+            // يمين: الشعار
+            Text(
+              'Almoyasr Baby',
+              textDirection: TextDirection.ltr,
+              style: TextStyle(
+                  fontSize: 21, fontWeight: FontWeight.bold, color: Colors.white, letterSpacing: 0.5),
+            ),
+            // شمال: الاسم
+            Text(
+              'الدخل والمنصرف',
+              style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white),
+            ),
+          ],
+        ),
+      );
+
+  Widget _card(Widget child) => Card(
+        elevation: 1.5,
+        margin: EdgeInsets.zero,
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: child,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final visible = _visible;
+    return Scaffold(
+      appBar: _appBar(),
+      backgroundColor: kBg,
+      bottomNavigationBar:
+          Column(mainAxisSize: MainAxisSize.min, children: [_bottomBar(), const PromoBanner()]),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Row(children: [
+            Expanded(child: _actionCard('إيراد', Icons.add_circle_outline, kGreen, () => _add(true))),
+            const SizedBox(width: 12),
+            Expanded(child: _actionCard('مصروف', Icons.remove_circle_outline, kRed, () => _add(false))),
+          ]),
+          const SizedBox(height: 12),
+          _card(Column(children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                IconButton(onPressed: () => _shift(-1), icon: const Icon(Icons.chevron_right, size: 30)),
+                Text('${kMonths[_month.month - 1]} ${_month.year}',
+                    style: const TextStyle(fontSize: 21, fontWeight: FontWeight.bold)),
+                IconButton(onPressed: () => _shift(1), icon: const Icon(Icons.chevron_left, size: 30)),
+              ]),
+            ),
+            const Divider(height: 1),
+            Container(
+              width: double.infinity,
+              color: const Color(0xFFE1F5FE),
+              padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 12),
+              child: Column(children: [
+                const Text('الرصيد الحالي', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w500)),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(fmt(_balance),
+                      style: TextStyle(
+                          fontSize: 40,
+                          fontWeight: FontWeight.bold,
+                          color: _balance >= 0 ? kGreen : kRed)),
+                ),
+              ]),
+            ),
+            const Divider(height: 1),
+            Row(children: [
+              _sum('الإيرادات', _income, kGreen, Icons.arrow_downward),
+              Container(width: 1, height: 64, color: const Color(0xFFE0E0E0)),
+              _sum('المصروفات', _expense, kRed, Icons.arrow_upward),
+            ]),
+            const Divider(height: 1),
+            Container(
+              width: double.infinity,
+              color: const Color(0xFFF5FAFD),
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(children: [
+                Expanded(child: _mini('الرصيد السابق', _prev)),
+                Expanded(child: _mini('صافي الشهر', _income - _expense)),
+              ]),
+            ),
+          ])),
+          const SizedBox(height: 12),
+          _card(Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 8, 14, 0),
+              child: Row(children: [
+                const Text('المعاملات', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                const Spacer(),
+                TextButton.icon(
+                  onPressed: () => exportMonthPdf(context, _month),
+                  icon: const Icon(Icons.picture_as_pdf),
+                  label: const Text('PDF',
+                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                ),
+              ]),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+              child: TextField(
+                controller: _search,
+                onChanged: (v) => setState(() => _query = v.trim()),
+                decoration: InputDecoration(
+                  hintText: 'بحث في الملاحظات',
+                  isDense: true,
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: _query.isEmpty
+                      ? null
+                      : IconButton(
+                          icon: const Icon(Icons.close),
+                          onPressed: () {
+                            _search.clear();
+                            setState(() => _query = '');
+                          },
+                        ),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+              child: Wrap(spacing: 8, children: [
+                _chip('الكل', 0),
+                _chip('إيرادات', 1),
+                _chip('مصروفات', 2),
+              ]),
+            ),
+            const Divider(height: 1),
+            if (_items.isEmpty)
+              const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: Text('لا توجد معاملات', style: TextStyle(fontSize: 16))))
+            else if (visible.isEmpty)
+              const Padding(
+                  padding: EdgeInsets.all(24),
+                  child: Center(child: Text('لا توجد نتائج مطابقة', style: TextStyle(fontSize: 16)))),
+            for (final t in visible)
+              Dismissible(
+                key: ValueKey(t.id),
+                direction: DismissDirection.endToStart,
+                background: Container(
+                  color: kRed,
+                  alignment: Alignment.centerLeft,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: const Icon(Icons.delete, color: Colors.white),
+                ),
+                confirmDismiss: (_) => _confirmDelete(t),
+                onDismissed: (_) async {
+                  await DB.delete(t.id!);
+                  _load();
+                },
+                child: ListTile(
+                  onTap: () => _edit(t),
+                  leading: CircleAvatar(
+                    backgroundColor: t.isIncome ? const Color(0xFFE8F5E9) : const Color(0xFFFFEBEE),
+                    child: Icon(t.isIncome ? Icons.arrow_downward : Icons.arrow_upward,
+                        color: t.isIncome ? kGreen : kRed),
+                  ),
+                  title: Text(t.note.isEmpty ? (t.isIncome ? 'إيراد' : 'مصروف') : t.note,
+                      style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                  subtitle: Text('${t.date.day} ${kMonths[t.date.month - 1]} ${t.date.year}',
+                      style: const TextStyle(fontSize: 14)),
+                  trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                    Text(fmt(t.amount),
+                        style: TextStyle(
+                            fontSize: 19,
+                            fontWeight: FontWeight.bold,
+                            color: t.isIncome ? kGreen : kRed)),
+                    PopupMenuButton<String>(
+                      onSelected: (v) {
+                        if (v == 'edit') {
+                          _edit(t);
+                        } else if (v == 'copy') {
+                          _duplicate(t);
+                        } else {
+                          _delete(t);
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem(value: 'edit', child: Text('تعديل')),
+                        PopupMenuItem(value: 'copy', child: Text('نسخ لليوم')),
+                        PopupMenuItem(value: 'delete', child: Text('حذف')),
+                      ],
+                    ),
+                  ]),
+                ),
+              ),
+          ])),
+          const SizedBox(height: 8),
+        ],
+      ),
+    );
+  }
+
+  Widget _chip(String label, int v) => ChoiceChip(
+        label: Text(label, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+        selected: _filter == v,
+        selectedColor: const Color(0xFFB3E5FC),
+        onSelected: (_) => setState(() => _filter = v),
+      );
 
   Widget _bottomBar() => Container(
         color: Colors.white,
@@ -159,18 +354,27 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Row(children: [
           Expanded(
             child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 46),
+                  foregroundColor: kSky,
+                  side: const BorderSide(color: kSky)),
               onPressed: () => Navigator.push(
                   context, MaterialPageRoute(builder: (_) => const ReportScreen())),
               icon: const Icon(Icons.bar_chart),
-              label: const Text('التقرير'),
+              label: const Text('التقرير', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 46),
+                  foregroundColor: kSky,
+                  side: const BorderSide(color: kSky)),
               onPressed: _backupSheet,
               icon: const Icon(Icons.backup_outlined),
-              label: const Text('نسخة احتياطية'),
+              label: const Text('نسخة احتياطية',
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             ),
           ),
         ]),
@@ -198,6 +402,14 @@ class _HomeScreenState extends State<HomeScreen> {
             },
           ),
           ListTile(
+            leading: const Icon(Icons.picture_as_pdf),
+            title: const Text('تصدير تقرير الشهر PDF'),
+            onTap: () {
+              Navigator.pop(sheet);
+              exportMonthPdf(context, _month);
+            },
+          ),
+          ListTile(
             leading: const Icon(Icons.table_chart_outlined),
             title: const Text('تصدير إلى Excel'),
             onTap: () {
@@ -210,29 +422,47 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _actionCard(String title, IconData icon, Color c, VoidCallback onTap) => Card(
+  Widget _actionCard(String title, IconData icon, Color c, VoidCallback onTap) => Material(
+        color: c,
+        elevation: 2,
+        borderRadius: BorderRadius.circular(16),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(16),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 20),
-            child: Column(children: [
-              Icon(icon, size: 40, color: c),
-              const SizedBox(height: 8),
-              Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: 30, color: Colors.white),
+              const SizedBox(width: 8),
+              Text(title,
+                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Colors.white)),
             ]),
           ),
         ),
       );
 
-  Widget _sum(String label, double v, Color c) => Expanded(
+  Widget _sum(String label, double v, Color c, IconData icon) => Expanded(
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
+          padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
           child: Column(children: [
-            Text(label, style: TextStyle(color: c, fontSize: 15)),
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              Icon(icon, size: 20, color: c),
+              const SizedBox(width: 4),
+              Text(label, style: TextStyle(color: c, fontSize: 18, fontWeight: FontWeight.bold)),
+            ]),
             const SizedBox(height: 6),
-            Text(fmt(v), style: TextStyle(color: c, fontSize: 20, fontWeight: FontWeight.bold)),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(fmt(v), style: TextStyle(color: c, fontSize: 30, fontWeight: FontWeight.bold)),
+            ),
           ]),
         ),
       );
+
+  Widget _mini(String label, double v) => Column(children: [
+        Text(label, style: const TextStyle(fontSize: 14, color: Colors.black54)),
+        Text(fmt(v),
+            style: TextStyle(
+                fontSize: 18, fontWeight: FontWeight.bold, color: v < 0 ? kRed : Colors.black87)),
+      ]);
 }

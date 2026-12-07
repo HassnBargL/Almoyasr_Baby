@@ -45,6 +45,9 @@ class DB {
   static Future<void> insert(Tx t) async =>
       (await _database).insert('tx', t.toMap());
 
+  static Future<void> update(Tx t) async => (await _database)
+      .update('tx', t.toMap(), where: 'id=?', whereArgs: [t.id]);
+
   static Future<void> delete(int id) async =>
       (await _database).delete('tx', where: 'id=?', whereArgs: [id]);
 
